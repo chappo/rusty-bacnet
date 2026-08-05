@@ -46,6 +46,29 @@ impl<T: TransportPort + 'static> BACnetClient<T> {
         .await
     }
 
+    /// Send a confirmed request to a device from the device table,
+    /// auto-routing (DNET/DADR) when the device lives behind a router.
+    ///
+    /// A raw `confirmed_request(&mac)` to a routed device's table MAC is a
+    /// unicast to the ROUTER with no routing header — the router treats it
+    /// as addressed to itself. Every by-instance service call should come
+    /// through here (or a `*_from_device` wrapper) instead.
+    pub async fn confirmed_request_to_device(
+        &self,
+        device_instance: u32,
+        service_choice: ConfirmedServiceChoice,
+        service_data: &[u8],
+    ) -> Result<Bytes, Error> {
+        let (mac, routing) = self.resolve_device(device_instance).await?;
+        match routing {
+            Some((dnet, dadr)) => {
+                self.confirmed_request_routed(&mac, dnet, &dadr, service_choice, service_data)
+                    .await
+            }
+            None => self.confirmed_request(&mac, service_choice, service_data).await,
+        }
+    }
+
     pub(super) async fn confirmed_request_inner(
         &self,
         target: ConfirmedTarget<'_>,

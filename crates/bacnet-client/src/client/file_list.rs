@@ -23,6 +23,28 @@ impl<T: TransportPort + 'static> BACnetClient<T> {
         .await
     }
 
+    /// Get event information from a discovered device, auto-routing if needed.
+    pub async fn get_event_information_from_device(
+        &self,
+        device_instance: u32,
+        last_received_object_identifier: Option<bacnet_types::primitives::ObjectIdentifier>,
+    ) -> Result<Bytes, Error> {
+        use bacnet_services::alarm_event::GetEventInformationRequest;
+
+        let request = GetEventInformationRequest {
+            last_received_object_identifier,
+        };
+        let mut buf = BytesMut::new();
+        request.encode(&mut buf);
+
+        self.confirmed_request_to_device(
+            device_instance,
+            ConfirmedServiceChoice::GET_EVENT_INFORMATION,
+            &buf,
+        )
+        .await
+    }
+
     /// Acknowledge an alarm on a remote device.
     pub async fn acknowledge_alarm(
         &self,
@@ -54,6 +76,37 @@ impl<T: TransportPort + 'static> BACnetClient<T> {
             .await?;
 
         Ok(())
+    }
+
+    /// Read a range from a discovered device, auto-routing if needed.
+    pub async fn read_range_from_device(
+        &self,
+        device_instance: u32,
+        object_identifier: bacnet_types::primitives::ObjectIdentifier,
+        property_identifier: bacnet_types::enums::PropertyIdentifier,
+        property_array_index: Option<u32>,
+        range: Option<bacnet_services::read_range::RangeSpec>,
+    ) -> Result<bacnet_services::read_range::ReadRangeAck, Error> {
+        use bacnet_services::read_range::{ReadRangeAck, ReadRangeRequest};
+
+        let request = ReadRangeRequest {
+            object_identifier,
+            property_identifier,
+            property_array_index,
+            range,
+        };
+        let mut buf = BytesMut::new();
+        request.encode(&mut buf);
+
+        let response_data = self
+            .confirmed_request_to_device(
+                device_instance,
+                ConfirmedServiceChoice::READ_RANGE,
+                &buf,
+            )
+            .await?;
+
+        ReadRangeAck::decode(&response_data)
     }
 
     /// Read a range of items from a list or log-buffer property.
